@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mapa Mental Neon - LIBRAS</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            background-color: #0b0f19;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            color: white;
+        }
+
+        #map-container {
+            width: 100vw;
+            height: 100vh;
+            cursor: grab;
+        }
+        #map-container:active {
+            cursor: grabbing;
+        }
+
+        .link {
+            fill: none;
+            stroke-width: 2px;
+            opacity: 0.5;
+            transition: stroke-width 0.3s;
+        }
+        .link.left { stroke: #10b981; }
+        .link.right { stroke: #3b82f6; }
+        .link.center { stroke: #10b981; }
+
+        .node circle {
+            fill: #0b0f19;
+            stroke-width: 2.5px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        
+        .node.center circle {
+            stroke: #10b981;
+            stroke-width: 4px;
+            filter: drop-shadow(0 0 15px rgba(16, 185, 129, 0.9));
+        }
+
+        .node.left circle {
+            stroke: #10b981;
+            filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.6));
+        }
+        .node.left:hover circle {
+            stroke-width: 5px;
+            fill: rgba(16, 185, 129, 0.1);
+        }
+
+        .node.right circle {
+            stroke: #3b82f6;
+            filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.6));
+        }
+        .node.right:hover circle {
+            stroke-width: 5px;
+            fill: rgba(59, 130, 246, 0.1);
+        }
+
+        .node text {
+            font-size: 10px;
+            font-weight: 700;
+            fill: #e2e8f0;
+            text-anchor: middle;
+            pointer-events: none;
+            user-select: none;
+        }
+
+        #side-panel {
+            position: fixed;
+            right: -500px;
+            top: 0;
+            width: 500px;
+            max-width: 100vw;
+            height: 100vh;
+            background: rgba(11, 15, 25, 0.95);
+            backdrop-filter: blur(16px);
+            border-left: 2px solid rgba(255,255,255,0.1);
+            transition: right 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            box-shadow: -10px 0 30px rgba(0,0,0,0.8);
+        }
+        #side-panel.open {
+            right: 0;
+        }
+        
+        #panel-header {
+            padding: 2rem;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        #panel-content {
+            padding: 2rem;
+            flex-grow: 1;
+            overflow-y: auto;
+            color: #cbd5e1;
+            font-size: 1.05rem;
+            line-height: 1.7;
+        }
+
+        .zoom-controls {
+            position: fixed;
+            bottom: 2rem;
+            left: 2rem;
+            display: flex;
+            gap: 1rem;
+            z-index: 40;
+        }
+        .zoom-btn {
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid #475569;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            backdrop-filter: blur(5px);
+        }
+        .zoom-btn:hover {
+            background: #10b981;
+            border-color: #10b981;
+            transform: scale(1.1);
+        }
+        
+        #panel-content::-webkit-scrollbar { width: 6px; }
+        #panel-content::-webkit-scrollbar-thumb { background: #475569; border-radius: 10px; }
+
+    </style>
+</head>
+<body class="m-0 p-0 overflow-hidden text-white bg-[#0b0f19]">
+
+    <div id="map-container"></div>
+
+    <!-- Controles de Zoom -->
+    <div class="zoom-controls">
+        <button class="zoom-btn" onclick="zoomIn()" title="Aumentar Zoom"><i class="fa-solid fa-plus"></i></button>
+        <button class="zoom-btn" onclick="zoomOut()" title="Diminuir Zoom"><i class="fa-solid fa-minus"></i></button>
+        <button class="zoom-btn" onclick="resetZoom()" title="Centralizar"><i class="fa-solid fa-crosshairs"></i></button>
+    </div>
+
+    <!-- Painel Deslizante (O que abre ao lado direito) -->
+    <div id="side-panel">
+        <button onclick="closePanel()" class="absolute top-4 right-6 text-gray-400 hover:text-white text-2xl z-50">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+        
+        <div id="panel-header" class="shrink-0">
+            <h4 id="panel-subtitle" class="text-xs font-bold uppercase tracking-widest mb-2"></h4>
+            <h2 id="panel-title" class="text-3xl font-black text-white"></h2>
+        </div>
+        
+        <div id="panel-content" class="flex flex-col">
+            <div class="bg-white/5 border-l-4 border-emerald-500 p-5 rounded-2xl mb-6 text-emerald-50 font-medium text-lg shadow-sm">
+                <span id="panel-desc-top"></span>
+            </div>
+            
+            <!-- Área Mídia Dinâmica -->
+            <div id="panel-media-container" class="mb-6 w-full flex flex-col gap-4 justify-center hidden relative">
+                <audio id="panel-audio" controls class="w-full hidden rounded-full shadow-lg border border-white/20"></audio>
+                <img id="panel-img" src="" class="w-full h-auto max-h-64 object-cover rounded-2xl shadow-[0_5px_15px_rgba(0,0,0,0.5)] border-2 border-white/10 hidden" alt="Conteúdo visual">
+                <!-- Vídeo com suporte a carregamento dinâmico -->
+                <video id="panel-video" controls muted playsinline class="w-full max-h-64 rounded-2xl shadow-[0_5px_15px_rgba(0,0,0,0.5)] border-2 border-white/10 hidden bg-black object-cover"></video>
+            </div>
+
+            <!-- Caixa de Conclusão -->
+            <div class="bg-white/5 p-5 rounded-2xl border border-white/10 shadow-sm mt-auto">
+                <h4 class="font-black text-emerald-400 uppercase text-xs mb-3 flex items-center gap-2 tracking-widest border-b border-white/10 pb-2">
+                    <i class="fa-solid fa-lightbulb text-yellow-400 text-lg"></i> Conclusão / Reflexão
+                </h4>
+                <p id="panel-desc-bottom" class="text-slate-300 text-[1rem] leading-relaxed"></p>
+            </div>
+
+            <!-- SECÇÃO DA IA DO GEMINI -->
+            <button onclick="toggleAIChat()" class="mt-6 w-full bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 font-bold py-3 px-4 rounded-xl transition-all shadow-sm flex justify-center items-center gap-2">
+                <i class="fa-solid fa-robot"></i> Dúvidas? Fale com a IA da Profª Sandra ✨
+            </button>
+
+            <div id="ai-chat-section" class="hidden mt-4 border border-emerald-500/30 bg-black/40 rounded-2xl p-4 shadow-inner">
+                <h4 class="font-black text-emerald-400 uppercase text-xs mb-3 flex items-center gap-2 tracking-widest">
+                    <i class="fa-solid fa-sparkles text-yellow-400"></i> Assistente IA
+                </h4>
+                <textarea id="ai-input" rows="2" class="w-full bg-slate-900 border border-emerald-500/30 rounded-xl p-3 text-white text-sm focus:outline-none focus:border-emerald-500 transition-colors" placeholder="Faça uma pergunta sobre o tema ou peça para traduzir uma frase para LIBRAS..."></textarea>
+                <button onclick="askAI()" id="btn-ask-ai" class="mt-3 w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-4 rounded-xl transition-all shadow-md">
+                    Perguntar à Profª Sandra ✨
+                </button>
+                <div id="ai-response" class="mt-4 p-4 bg-emerald-900/20 border border-emerald-500/20 rounded-xl text-sm text-emerald-50 hidden leading-relaxed"></div>
+            </div>
+
+            <!-- Controles de Paginação -->
+            <div id="panel-pagination" class="flex justify-between items-center mt-6 hidden border-t border-white/10 pt-6">
+                <button id="btn-prev" onclick="mudarPagina(-1)" class="bg-emerald-900/50 text-emerald-400 px-4 py-3 rounded-xl font-bold hover:bg-emerald-800 transition-colors flex items-center shadow-sm border border-emerald-700">
+                    <i class="fa-solid fa-arrow-left mr-2"></i> Anterior
+                </button>
+                <span id="page-indicator" class="text-sm font-bold text-gray-400 tracking-widest">1 / 2</span>
+                <button id="btn-next" onclick="mudarPagina(1)" class="bg-emerald-600 text-white px-4 py-3 rounded-xl font-bold hover:bg-emerald-500 transition-colors flex items-center shadow-md">
+                    Próxima <i class="fa-solid fa-arrow-right ml-2"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CÓDIGO JAVASCRIPT -->
+    <script>
+        const apiKey = ""; // API KEY do Gemini tratada pelo ambiente
+
+        // -------------------------------------------------------------
+        // INTEGRAÇÃO DA IA DO GEMINI ✨
+        // -------------------------------------------------------------
+        function toggleAIChat() {
+            const chatSec = document.getElementById('ai-chat-section');
+            chatSec.classList.toggle('hidden');
+        }
+
+        async function askAI() {
+            const inputEl = document.getElementById('ai-input');
+            const input = inputEl.value.trim();
+            if (!input) return;
+
+            const btn = document.getElementById('btn-ask-ai');
+            const responseDiv = document.getElementById('ai-response');
+            
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Pensando...';
+            responseDiv.classList.remove('hidden');
+            responseDiv.innerHTML = '<div class="flex items-center gap-2 text-emerald-400"><i class="fa-solid fa-circle-notch fa-spin"></i> Formulando a resposta pedagógica...</div>';
+
+            let contextTitle = currentModalDados ? currentModalDados.name.replace(/\n/g, ' ') : "Libras e Inclusão";
+            let contextDesc = currentModalDados ? currentModalDados.description || currentModalDados.paginas?.[0]?.explicacao_top : "";
+
+            const systemPrompt = `Você é a Professora Sandra, especialista em LIBRAS, Educação Inclusiva e Sustentabilidade Social. Responda de forma extremamente didática, encorajadora e neuroinclusiva. O aluno está atualmente com a aba aberta sobre o tópico "${contextTitle}". (Descrição do tópico: "${contextDesc}"). 
+            Tente relacionar sua resposta a este contexto para que faça sentido com o mapa mental que ele está visualizando. Se o aluno pedir a tradução de uma palavra ou frase, mostre como fica a estrutura em GLOSA (tudo em MAIÚSCULAS).`;
+
+            const payload = {
+                contents: [{ parts: [{ text: input }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                generationConfig: { temperature: 0.3 }
+            };
+
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+            let success = false;
+            for (let i = 0; i < 5; i++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error('API Error');
+                    const data = await response.json();
+                    const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (textResponse) {
+                        responseDiv.innerHTML = `<div class="prose prose-invert prose-emerald text-sm max-w-none">${textResponse.replace(/\n/g, '<br>')}</div>`;
+                        success = true;
+                        inputEl.value = ""; 
+                        break;
+                    }
+                } catch (error) {
+                    await new Promise(r => setTimeout(r, Math.pow(2, i) * 1000));
+                }
+            }
+
+            if (!success) {
+                responseDiv.innerHTML = '<span class="text-red-400"><i class="fa-solid fa-triangle-exclamation"></i> Tivemos um problema ao processar. Tente novamente mais tarde.</span>';
+            }
+
+            btn.disabled = false;
+            btn.innerHTML = 'Perguntar à Profª Sandra ✨';
+        }
+
+        // -------------------------------------------------------------
+        // OS DADOS DO MAPA (Com vídeos no item central e descrições completas)
+        // -------------------------------------------------------------
+        const mapData = {
+            name: "LIBRAS\nSocial\nSustentável",
+            side: "center",
+            paginas: [
+                {
+                    explicacao_top: "LIBRAS Social Sustentável: O entendimento da Língua Brasileira de Sinais não apenas como ferramenta de comunicação, mas como pilar de um ecossistema social que se sustenta através da equidade.",
+                    tipo_media: "video",
+                    media_src: "Libras__Uma_Língua_Para_Olhos.mp4",
+                    audio_src: "libras_parte_1.mp3",
+                    explicacao_bottom: "Explore os tópicos ao redor para compreender as bases da inclusão."
+                },
+                {
+                    explicacao_top: "Aprofundamento: A inclusão não acontece apenas pela boa vontade; ela exige o reconhecimento das barreiras existentes, a aplicação de leis e ações de reparação histórica.",
+                    tipo_media: "video",
+                    media_src: "LIBRAS__A_Língua_que_se_Vê.mp4",
+                    audio_src: "libras_parte_2.mp3",
+                    explicacao_bottom: "Acompanhe a explicação detalhada de todo o ecossistema sustentável em cada nó do mapa."
+                }
+            ],
+            children: [
+                {
+                    name: "O que é\nLIBRAS?", side: "left",
+                    description: "LIBRAS é a Língua Brasileira de Sinais, reconhecida oficialmente pela Lei nº 10.436/2002. É a língua natural da comunidade surda brasileira, com gramática e estrutura próprias, independente do português.",
+                    audio_src: "o_que_e_libras.mp3"
+                },
+                {
+                    name: "Inclusão\nSocial", side: "left",
+                    description: "A inclusão social de pessoas surdas requer acesso equitativo a serviços, espaços e oportunidades com respeito à diversidade linguística e cultural da comunidade surda.",
+                    audio_src: "inclusao_social.mp3",
+                    children: [
+                        { name: "Educação", side: "left", description: "Escolas bilíngues, formação de professores em LIBRAS e materiais didáticos adaptados são fundamentais para a inclusão educacional plena de estudantes surdos.", audio_src: "educacao_inclusao.mp3" },
+                        { name: "Saúde", side: "left", description: "Serviços de saúde acessíveis com intérpretes de LIBRAS e profissionais capacitados garantem um atendimento digno e eficaz para a comunidade surda.", audio_src: "saude.mp3" }
+                    ]
+                },
+                {
+                    name: "Sustenta-\nbilidade", side: "left",
+                    description: "Sustentabilidade na perspectiva surda envolve a preservação cultural, tecnologias acessíveis e integração harmoniosa com o meio ambiente e a sociedade.",
+                    audio_src: "sustentabilidade.mp3",
+                    children: [
+                        { name: "Trabalho", side: "left", description: "Inserção no mercado de trabalho com equidade, adaptações razoáveis e combate à discriminação laboral contra pessoas surdas em todos os setores.", audio_src: "trabalho.mp3" },
+                        { name: "Meio\nAmbiente", side: "left", description: "Educação ambiental em LIBRAS e participação ativa da comunidade surda em iniciativas de sustentabilidade e consciência ecológica global.", audio_src: "meio_ambiente.mp3" },
+                        { name: "Comunidade\nSurda", side: "left", description: "Fortalecimento das associações de surdos, preservação da identidade surda e construção de redes de apoio como pilares de uma comunidade sustentável.", audio_src: "comunidade_surda.mp3" }
+                    ]
+                },
+                {
+                    name: "Cultura\nSurda", side: "left",
+                    description: "A cultura surda é rica e única, com arte, literatura, teatro e tradições próprias que expressam a identidade e a história da comunidade surda brasileira.",
+                    audio_src: "cultura_surda.mp3",
+                    children: [
+                        { name: "Tecnologia\nAcessível", side: "left", description: "Desenvolvimento de aplicativos, avatares de LIBRAS e ferramentas digitais inovadoras que ampliam o acesso e a comunicação da comunidade surda contemporâneo.", audio_src: "tecnologia_acessivel.mp3" },
+                        { name: "Arte", side: "left", description: "Teatro surdo, SignPoetry (poesia em sinais), artes visuais e cinema são expressões artísticas da comunidade surda com linguagem e estética próprias.", audio_src: "arte.mp3" },
+                        { name: "Identidade", side: "left", description: "Ser surdo não é deficiência, é identidade. A cultura surda celebra a diferença como parte fundamental e valiosa da diversidade humana e social.", audio_src: "identidade.mp3" },
+                        { name: "História", side: "left", description: "Da criação do INES em 1857 à Lei de LIBRAS em 2002, a história da comunidade surda brasileira é de resistência, luta e conquistas significativas.", audio_src: "historia.mp3" }
+                    ]
+                },
+                {
+                    name: "Desafios\nda Inclusão", side: "right",
+                    description: "Os desafios para a plena inclusão de pessoas surdas na sociedade brasileira são múltiplos e exigem ações conjuntas e comprometidas do Estado, empresas e cidadãos.",
+                    audio_src: "desafios_da_inclusao.mp3",
+                    children: [
+                        {
+                            name: "Barreiras de\nComunicação", side: "right",
+                            description: "A falta de comunicação acessível é uma das principais barreiras enfrentadas por surdos em serviços públicos, privados e na vida cotidiana brasileira.",
+                            audio_src: "barreiras_de_comunicacao.mp3",
+                            children: [
+                                { name: "Falta de\nIntérpretes", side: "right", description: "A escassez de intérpretes de LIBRAS em serviços essenciais como saúde, justiça e educação cria barreiras severas de acesso para a comunidade surda.", audio_src: "falta_de_interpretes.mp3" },
+                                { name: "Tecnologia\nLimitada", side: "right", description: "Plataformas digitais sem acessibilidade em LIBRAS, ausência de legendas e falta de recursos visuais excluem os surdos do mundo digital contemporâneo.", audio_src: "tecnologia_limitada.mp3" }
+                            ]
+                        },
+                        {
+                            name: "Preconceito\ne Discriminação", side: "right",
+                            description: "O capacitismo — crença na superioridade do ouvinte — manifesta-se em discriminação velada e explícita contra a comunidade surda em todos os ambientes sociais.",
+                            audio_src: "preconceito e discriminação.mp3",
+                            children: [
+                                { name: "Conscien-\ntização", side: "right", description: "Campanhas educativas, eventos culturais e representação midiática são essenciais para combater estereótipos e promover a aceitação genuína da cultura surda.", audio_src: "conscientizacao.mp3" },
+                                { name: "Políticas\nPúblicas", side: "right", description: "Legislação efetiva, fiscalização rigorosa e políticas afirmativas são indispensáveis para garantir na prática os direitos legais das pessoas surdas.", audio_src: "politicas publicas.mp3" }
+                            ]
+                        },
+                        {
+                            name: "Acesso à\nEducação", side: "right",
+                            description: "Garantir educação de qualidade para surdos exige escolas bilíngues, professores qualificados em LIBRAS e materiais pedagógicos verdadeiramente acessíveis.",
+                            audio_src: "acesso a educacao.mp3",
+                            children: [
+                                { name: "Formação de\nProfessores", side: "right", description: "Poucos professores são fluentes em LIBRAS. A formação docente precisa incluir a língua de sinais como componente curricular obrigatório e contínuo.", audio_src: "formação de professores.mp3" },
+                                { name: "Materiais\nAdaptados", side: "right", description: "A carência de materiais didáticos visuais e interativos adaptados para LIBRAS prejudica o desenvolvimento e a aprendizagem de alunos surdos.", audio_src: "materiais adaptados.mp3" }
+                            ]
+                        },
+                        {
+                            name: "Emprega-\nbilidade", side: "right",
+                            description: "A taxa de desemprego entre surdos é significativamente maior que a média. Capacitação profissional e mudança cultural nas empresas são urgentes e necessárias.",
+                            audio_src: "empregabilidade.mp3",
+                            children: [
+                                { name: "Mercado de\nTrabalho", side: "right", description: "Empresas precisam adaptar processos seletivos, oferecer intérpretes e criar ambientes de trabalho verdadeiramente inclusivos e acolhedores para surdos.", audio_src: "mercado de trabalho.mp3" },
+                                { name: "Capacitação", side: "right", description: "Programas de formação profissional e acesso a cursos técnicos acessíveis e ao ensino superior são caminhos para a autonomia econômica dos surdos.", audio_src: "capacitacao.mp3" }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        };
+
+        const containerNode = document.getElementById("map-container");
+        const container = d3.select("#map-container");
+        
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+
+        const zoom = d3.zoom()
+            .scaleExtent([0.3, 3])
+            .on("zoom", (event) => g.attr("transform", event.transform));
+
+        const svg = container.append("svg")
+            .attr("width", "100%")
+            .attr("height", "100%")
+            .call(zoom)
+            .on("dblclick.zoom", null);
+
+        const g = svg.append("g");
+
+        let initialTransform = d3.zoomIdentity.translate(width / 2, height / 2).scale(0.85);
+        svg.call(zoom.transform, initialTransform);
+
+        const rootRightData = { name: mapData.name, children: mapData.children.filter(d => d.side === 'right') };
+        const rootLeftData = { name: mapData.name, children: mapData.children.filter(d => d.side === 'left') };
+
+        let rootRight = d3.hierarchy(rootRightData);
+        let rootLeft = d3.hierarchy(rootLeftData);
+
+        const treeLayout = d3.tree().nodeSize([65, 230]); 
+
+        let i = 0;
+        rootRight.each(d => { d.id = ++i; d.side = 'right'; d.data.side = 'right'; });
+        rootLeft.each(d => { 
+            if (d.depth > 0) { d.id = ++i; d.side = 'left'; d.data.side = 'left'; } 
+            else { d.id = rootRight.id; d.side = 'center'; d.data.side = 'center'; } 
+        });
+
+        function collapse(d) {
+            if (d.children) {
+                d._children = d.children;
+                d._children.forEach(collapse);
+                d.children = null;
+            }
+        }
+        rootRight.children.forEach(d => { if(d.children) d.children.forEach(collapse); });
+        rootLeft.children.forEach(d => { if(d.children) d.children.forEach(collapse); });
+
+        const linkGroup = g.append("g").attr("class", "links");
+        const nodeGroup = g.append("g").attr("class", "nodes");
+
+        function update() {
+            treeLayout(rootRight);
+            treeLayout(rootLeft);
+            
+            rootLeft.each(d => d.y = -d.y);
+
+            const nodes = rootRight.descendants().concat(rootLeft.descendants().slice(1));
+            const links = rootRight.links().concat(rootLeft.links());
+
+            const node = nodeGroup.selectAll("g.node").data(nodes, d => d.id);
+            const nodeEnter = node.enter().append("g")
+                .attr("class", d => `node ${d.data.side || d.side}`)
+                .attr("transform", d => `translate(${d.parent ? d.parent.y : 0},${d.parent ? d.parent.x : 0})`)
+                .on("click", click);
+
+            nodeEnter.append("circle").attr("r", 0).style("opacity", 0);
+
+            nodeEnter.append("text")
+                .attr("dy", 0)
+                .style("fill-opacity", 0)
+                .each(function(d) {
+                    const lines = d.data.name.split("\n");
+                    const yOffset = -((lines.length - 1) * 12) / 2;
+                    d3.select(this).selectAll("tspan")
+                        .data(lines).enter().append("tspan")
+                        .attr("x", 0)
+                        .attr("y", (line, idx) => yOffset + (idx * 12))
+                        .text(line => line);
+                });
+
+            const nodeUpdate = nodeEnter.merge(node)
+                .transition().duration(600)
+                .attr("transform", d => `translate(${d.y},${d.x})`);
+
+            nodeUpdate.select("circle")
+                .attr("r", d => d.depth === 0 ? 55 : (d.depth === 1 ? 45 : 35))
+                .style("opacity", 1);
+
+            nodeUpdate.select("text").style("fill-opacity", 1);
+
+            const nodeExit = node.exit()
+                .transition().duration(600)
+                .attr("transform", d => `translate(${d.parent.y},${d.parent.x})`)
+                .remove();
+
+            nodeExit.select("circle").attr("r", 0);
+            nodeExit.select("text").style("fill-opacity", 0);
+
+            const link = linkGroup.selectAll("path.link").data(links, d => d.target.id);
+            const diagonal = d3.linkHorizontal().x(d => d.y).y(d => d.x);
+
+            const linkEnter = link.enter().append("path")
+                .attr("class", d => `link ${d.target.side || d.target.data.side}`)
+                .attr("d", d => {
+                    const o = {x: d.source.x, y: d.source.y};
+                    return diagonal({source: o, target: o});
+                });
+
+            linkEnter.merge(link).transition().duration(600).attr("d", diagonal);
+
+            link.exit().transition().duration(600)
+                .attr("d", d => {
+                    const o = {x: d.source.x, y: d.source.y};
+                    return diagonal({source: o, target: o});
+                }).remove();
+        }
+
+        function click(event, d) {
+            event.stopPropagation();
+            openPanel(d.data);
+            
+            const scale = d3.zoomTransform(svg.node()).k;
+            const newTransform = d3.zoomIdentity
+                .translate(width / 2 - d.y * scale, height / 2 - d.x * scale)
+                .scale(scale);
+            svg.transition().duration(600).call(zoom.transform, newTransform);
+
+            if (d.depth === 0) return;
+
+            if (d.children) {
+                d._children = d.children;
+                d.children = null;
+            } else {
+                d.children = d._children;
+                d._children = null;
+            }
+            update();
+        }
+
+        // -------------------------------------------------------------
+        // LÓGICA DO PAINEL E DA PAGINAÇÃO
+        // -------------------------------------------------------------
+        const panel = document.getElementById('side-panel');
+        let currentModalDados = null;
+        let currentPageIndex = 0;
+
+        function openPanel(data) {
+            currentModalDados = data;
+            currentPageIndex = 0;
+            
+            document.getElementById('panel-title').innerText = data.name.replace(/\n/g, ' ');
+            
+            const subtitle = document.getElementById('panel-subtitle');
+            const header = document.getElementById('panel-header');
+
+            if (data.side === 'left') {
+                subtitle.innerText = "Trilhas de LIBRAS"; subtitle.style.color = "#34d399"; header.style.borderBottomColor = "#10b981";
+            } else if (data.side === 'right') {
+                subtitle.innerText = "Desafios da Inclusão"; subtitle.style.color = "#60a5fa"; header.style.borderBottomColor = "#3b82f6";
+            } else {
+                subtitle.innerText = "Tópico Central"; subtitle.style.color = "#34d399"; header.style.borderBottomColor = "#10b981";
+            }
+
+            document.getElementById('ai-chat-section').classList.add('hidden');
+            document.getElementById('ai-response').classList.add('hidden');
+            document.getElementById('ai-input').value = '';
+
+            renderizarPaginaPanel();
+            panel.classList.add('open');
+        }
+
+        function renderizarPaginaPanel() {
+            const panelVideo = document.getElementById('panel-video');
+            const panelAudio = document.getElementById('panel-audio');
+            const mediaContainer = document.getElementById('panel-media-container');
+            const imgEl = document.getElementById('panel-img');
+            const descTop = document.getElementById('panel-desc-top');
+            const descBottom = document.getElementById('panel-desc-bottom');
+            const pagination = document.getElementById('panel-pagination');
+
+            let paginas = currentModalDados.paginas;
+            if (!paginas) {
+                paginas = [{
+                    explicacao_top: currentModalDados.description || "Sem descrição disponível.",
+                    explicacao_bottom: currentModalDados.conclusion || "Explore os tópicos ao redor para aprender mais.",
+                    tipo_media: currentModalDados.tipo_media,
+                    media_src: currentModalDados.media_src,
+                    audio_src: currentModalDados.audio_src
+                }];
+            }
+
+            const paginaAtual = paginas[currentPageIndex];
+
+            descTop.innerText = paginaAtual.explicacao_top;
+            descBottom.innerText = paginaAtual.explicacao_bottom || "Explore os tópicos ao redor para aprender mais.";
+            
+            if (!panelVideo.paused) panelVideo.pause();
+            if (!panelAudio.paused) panelAudio.pause();
+            
+            mediaContainer.classList.add('hidden');
+            imgEl.classList.add('hidden');
+            panelVideo.classList.add('hidden');
+            panelAudio.classList.add('hidden');
+
+            if (paginaAtual.audio_src) {
+                panelAudio.src = paginaAtual.audio_src;
+                panelAudio.classList.remove('hidden');
+                mediaContainer.classList.remove('hidden');
+            }
+
+            if (paginaAtual.tipo_media === 'img' && paginaAtual.media_src) {
+                imgEl.src = paginaAtual.media_src;
+                imgEl.classList.remove('hidden');
+                mediaContainer.classList.remove('hidden');
+            } else if (paginaAtual.tipo_media === 'video' && paginaAtual.media_src) {
+                panelVideo.src = paginaAtual.media_src;
+                panelVideo.classList.remove('hidden');
+                mediaContainer.classList.remove('hidden');
+                
+                // Força o carregamento da nova mídia de forma segura
+                panelVideo.load();
+                
+                let playPromise = panelVideo.play();
+                if (playPromise !== undefined) {
+                    playPromise.catch(error => console.warn("Reprodução de vídeo bloqueada ou mídia em falta:", error));
+                }
+            }
+
+            if (paginas.length > 1) {
+                pagination.classList.remove('hidden');
+                document.getElementById('page-indicator').innerText = `${currentPageIndex + 1} / ${paginas.length}`;
+                
+                const btnPrev = document.getElementById('btn-prev');
+                const btnNext = document.getElementById('btn-next');
+                
+                btnPrev.disabled = currentPageIndex === 0;
+                btnNext.disabled = currentPageIndex === paginas.length - 1;
+                
+                btnPrev.style.opacity = currentPageIndex === 0 ? '0.5' : '1';
+                btnNext.style.opacity = currentPageIndex === paginas.length - 1 ? '0.5' : '1';
+            } else {
+                pagination.classList.add('hidden');
+            }
+        }
+
+        function mudarPagina(direcao) {
+            let paginas = currentModalDados.paginas || [currentModalDados];
+            const novaPagina = currentPageIndex + direcao;
+            
+            if (novaPagina >= 0 && novaPagina < paginas.length) {
+                currentPageIndex = novaPagina;
+                renderizarPaginaPanel();
+            }
+        }
+
+        function closePanel() {
+            panel.classList.remove('open');
+            const panelVideo = document.getElementById('panel-video');
+            const panelAudio = document.getElementById('panel-audio');
+            if (!panelVideo.paused) panelVideo.pause();
+            if (!panelAudio.paused) panelAudio.pause();
+        }
+
+        function zoomIn() { svg.transition().duration(400).call(zoom.scaleBy, 1.3); }
+        function zoomOut() { svg.transition().duration(400).call(zoom.scaleBy, 0.7); }
+        function resetZoom() { svg.transition().duration(600).call(zoom.transform, initialTransform); }
+
+        window.addEventListener('resize', () => {
+            width = window.innerWidth;
+            height = window.innerHeight;
+        });
+
+        update();
+
+    </script>
+</body>
+</html>
