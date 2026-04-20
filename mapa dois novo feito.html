@@ -146,6 +146,22 @@
 
     <div id="map-container"></div>
 
+    <!-- PROFESSORA FLUTUANTE (NARRADORA ALEATÓRIA) -->
+    <div id="draggable-teacher" class="hidden fixed top-12 left-8 w-72 md:w-80 rounded-2xl shadow-[0_15px_50px_rgba(16,185,129,0.3)] bg-black border-2 border-emerald-500 z-[100] flex flex-col overflow-hidden" style="touch-action: none;">
+        <div id="drag-handle" class="bg-gradient-to-r from-emerald-600 to-teal-500 p-3 cursor-move flex items-center justify-between">
+            <span class="text-[10px] font-black text-white uppercase tracking-widest flex items-center">
+                <i class="fa-solid fa-arrows-up-down-left-right mr-2 text-emerald-100"></i> Professora (Arraste-me)
+            </span>
+            <button onclick="document.getElementById('draggable-teacher').classList.add('hidden')" class="text-white hover:text-emerald-200">
+                <i class="fa-solid fa-times"></i>
+            </button>
+        </div>
+        <div class="relative w-full aspect-video bg-slate-900 pointer-events-none">
+            <!-- O vídeo está configurado com 'muted' para garantir que não tem som -->
+            <video id="floating-video" autoplay loop muted playsinline class="absolute inset-0 w-full h-full object-cover z-10 transition-opacity duration-300"></video>
+        </div>
+    </div>
+
     <!-- Controles de Zoom -->
     <div class="zoom-controls">
         <button class="zoom-btn" onclick="zoomIn()" title="Aumentar Zoom"><i class="fa-solid fa-plus"></i></button>
@@ -219,6 +235,83 @@
         const apiKey = ""; // API KEY do Gemini tratada pelo ambiente
 
         // -------------------------------------------------------------
+        // LÓGICA DA PROFESSORA FLUTUANTE (NARRADORA ALEATÓRIA)
+        // -------------------------------------------------------------
+        const dragElement = document.getElementById("draggable-teacher");
+        const dragHandle = document.getElementById("drag-handle");
+        const floatVideo = document.getElementById("floating-video");
+        const panelAudio = document.getElementById("panel-audio");
+        
+        // Os 3 vídeos que serão escolhidos aleatoriamente
+        const teacherVideos = [
+            'Vídeo_sem_título.mp4', 
+            'video_aula.mp4', 
+            'esse2.mp4'
+        ];
+
+        let isDragging = false;
+        let currentX = 0, currentY = 0, initialX = 0, initialY = 0, xOffset = 0, yOffset = 0;
+
+        dragHandle.addEventListener("mousedown", dragStart);
+        dragHandle.addEventListener("touchstart", dragStart, {passive: false});
+        document.addEventListener("mousemove", drag);
+        document.addEventListener("touchmove", drag, {passive: false});
+        document.addEventListener("mouseup", dragEnd);
+        document.addEventListener("touchend", dragEnd);
+
+        function dragStart(e) {
+            if (e.target.closest('button')) return; 
+            initialX = e.type === "touchstart" ? e.touches[0].clientX - xOffset : e.clientX - xOffset;
+            initialY = e.type === "touchstart" ? e.touches[0].clientY - yOffset : e.clientY - yOffset;
+            isDragging = true;
+        }
+
+        function drag(e) {
+            if (isDragging) {
+                e.preventDefault(); 
+                currentX = e.type === "touchmove" ? e.touches[0].clientX - initialX : e.clientX - initialX;
+                currentY = e.type === "touchmove" ? e.touches[0].clientY - initialY : e.clientY - initialY;
+                xOffset = currentX;
+                yOffset = currentY;
+                setTranslate(currentX, currentY, dragElement);
+            }
+        }
+
+        function setTranslate(xPos, yPos, el) {
+            el.style.transform = `translate3d(${xPos}px, ${yPos}px, 0)`;
+        }
+
+        function dragEnd() {
+            initialX = currentX;
+            initialY = currentY;
+            isDragging = false;
+        }
+
+        // --- SINCRONIZAÇÃO DE VÍDEO E ÁUDIO ---
+        // Quando o áudio começa a tocar:
+        panelAudio.addEventListener('play', () => {
+            const randomVid = teacherVideos[Math.floor(Math.random() * teacherVideos.length)];
+            
+            if (!floatVideo.src.endsWith(randomVid)) {
+                floatVideo.src = randomVid;
+            }
+            
+            dragElement.classList.remove('hidden');
+            floatVideo.play().catch(e => console.log("Autoplay bloqueado", e));
+        });
+
+        // Quando o áudio é pausado ou termina:
+        panelAudio.addEventListener('pause', () => {
+            dragElement.classList.add('hidden');
+            floatVideo.pause();
+        });
+
+        panelAudio.addEventListener('ended', () => {
+            dragElement.classList.add('hidden');
+            floatVideo.pause();
+        });
+
+        // -------------------------------------------------------------
         // INTEGRAÇÃO DA IA DO GEMINI ✨
         // -------------------------------------------------------------
         function toggleAIChat() {
@@ -284,7 +377,7 @@
         }
 
         // -------------------------------------------------------------
-        // OS DADOS DO MAPA (Com vídeos no item central e descrições completas)
+        // OS DADOS DO MAPA (COMPLETOS: COM ÁUDIOS E VÍDEOS)
         // -------------------------------------------------------------
         const mapData = {
             name: "LIBRAS\nSocial\nSustentável",
